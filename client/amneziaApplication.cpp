@@ -18,6 +18,7 @@
 #include <QtQuick/QQuickWindow>  
 #include <QWindow>     
 
+#include "core/controllers/homeDevicesController.h"
 #include "core/controllers/updateController.h"
 #include "core/protocols/qmlRegisterProtocols.h"
 #include "logger.h"
@@ -103,6 +104,24 @@ namespace {
     }
 }
 #endif
+
+int AmneziaApplication::showHomeDevices()
+{
+    setQuitOnLastWindowClosed(true);
+    registerTypes();
+    loadFonts();
+    SecureAppSettingsRepository settings(m_settings);
+    SettingsController preferences(nullptr, &settings);
+    LanguageModel languages;
+    LanguageUiController language(&preferences, &languages);
+    HomeDevicesController devices(&settings, nullptr);
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QStringLiteral(APP_QML_IMPORT_PATH));
+    engine.rootContext()->setContextProperty("LanguageUiController", &language);
+    engine.rootContext()->setContextProperty("HomeDevices", &devices);
+    engine.load(QUrl(QStringLiteral("qrc:/ui/qml/HomeDevicesWindow.qml")));
+    return engine.rootObjects().isEmpty() ? 1 : exec();
+}
 
 void AmneziaApplication::init()
 {

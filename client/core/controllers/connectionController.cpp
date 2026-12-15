@@ -257,6 +257,7 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId, QJson
 
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
+    emit preparingConnection();
     QJsonObject vpnConfiguration;
     DockerContainer container;
 
@@ -285,7 +286,7 @@ ErrorCode ConnectionController::openConnection(const QString &serverId)
 
 DockerContainer ConnectionController::backupFor(const QString &serverId, DockerContainer primary) const
 {
-    if (serverId != m_serversRepository->defaultServerId()
+    if (!m_appSettingsRepository->homeFailover() || serverId != m_serversRepository->defaultServerId()
         || (!ContainerUtils::isAwgContainer(primary) && primary != DockerContainer::Xray)) {
         return DockerContainer::None;
     }

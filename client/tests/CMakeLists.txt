@@ -254,6 +254,9 @@ if(NOT ANDROID)
         test_common
     )
 
+    add_executable(test_home_devices testHomeDevices.cpp)
+    target_link_libraries(test_home_devices PRIVATE Qt6::Test test_common)
+
     add_executable(test_protocol_failover testProtocolFailover.cpp)
     target_link_libraries(test_protocol_failover PRIVATE Qt6::Test test_common)
 
@@ -496,6 +499,7 @@ if(NOT ANDROID)
     add_test(NAME UiAllowedDnsModelAndControllerTest COMMAND test_ui_allowed_dns_model_and_controller)
     add_test(NAME BackupExportImportTest           COMMAND test_backup_export_import)
     add_test(NAME FavoriteLocationsRestoreTest     COMMAND test_favorite_locations_restore)
+    add_test(NAME HomeDevicesTest                  COMMAND test_home_devices)
     add_test(NAME ProtocolFailoverTest             COMMAND test_protocol_failover)
     add_test(NAME ConnectionTest                   COMMAND test_connection)
     add_test(NAME OpenSSLLibraryTest               COMMAND test_openssl_library)

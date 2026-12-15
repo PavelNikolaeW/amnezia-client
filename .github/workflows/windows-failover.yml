@@ -42,8 +42,8 @@ jobs:
           QT_VERSION: '6.10.1'
           AMNEZIA_BUILD_TESTS: 'ON'
         run: deploy\build.bat -arch x64 --installer ifw
-      - name: Test protocol failover
-        run: ctest --test-dir deploy/build/client/tests -C Release -R "^ProtocolFailoverTest$" --no-tests=error --output-on-failure
+      - name: Test device management and protocol failover
+        run: ctest --test-dir deploy/build/client/tests -C Release -R "^(HomeDevices|ProtocolFailover)Test$" --no-tests=error --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           name: AmneziaVPN-Windows-x64

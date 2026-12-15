@@ -1,4 +1,5 @@
 #include "coreController.h"
+#include "homeDevicesController.h"
 #include "siteListSubscriptionController.h"
 
 #include <QCoreApplication>
@@ -210,6 +211,11 @@ void CoreController::initControllers()
 
     m_languageUiController = new LanguageUiController(m_settingsController, m_languageModel, this);
     setQmlContextProperty("LanguageUiController", m_languageUiController);
+
+    if (m_engine) {
+        auto *devices = new HomeDevicesController(m_appSettingsRepository, m_connectionController, this);
+        setQmlContextProperty("HomeDevices", devices);
+    }
 
     m_settingsUiController = new SettingsUiController(m_settingsController, m_serversController, this);
     setQmlContextProperty("SettingsController", m_settingsUiController);

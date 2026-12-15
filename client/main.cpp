@@ -53,6 +53,11 @@ int main(int argc, char *argv[])
 
     AmneziaApplication app(argc, argv);
     OsSignalHandler::setup();
+#if defined(Q_OS_MACOS) && !defined(MACOS_NE)
+    if (app.arguments().contains("--home-devices")) {
+        return app.showHomeDevices();
+    }
+#endif
 
     anchorOpenSSL();
 

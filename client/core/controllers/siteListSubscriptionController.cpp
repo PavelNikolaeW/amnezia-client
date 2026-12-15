@@ -39,9 +39,8 @@ namespace
         return url;
     }
 
-    QSet<QString> parsePrefixes(const QByteArray &data)
+    QSet<QString> parsePrefixes(const QJsonArray &rows)
     {
-        const auto rows = QJsonDocument::fromJson(data).array();
         if (rows.isEmpty() || rows.size() > maxPrefixes) {
             return { };
         }
@@ -87,6 +86,25 @@ namespace
         }
         return count;
     }
+}
+
+QStringList SiteListSubscriptionController::prefixesFromFile(const QByteArray &data)
+{
+    const auto prefixes = parsePrefixes(QJsonDocument::fromJson(data).array());
+    return addressCount(prefixes) < (quint64(1) << 32) ? prefixes.values() : QStringList();
+}
+
+bool SiteListSubscriptionController::validPrefixes(const QJsonArray &entries)
+{
+    if (entries.isEmpty() || entries.size() > maxPrefixes) {
+        return false;
+    }
+    QJsonArray rows;
+    for (const auto &entry : entries) {
+        rows.append(QJsonObject { { "hostname", entry } });
+    }
+    const auto prefixes = parsePrefixes(rows);
+    return prefixes.size() == entries.size() && addressCount(prefixes) < (quint64(1) << 32);
 }
 
 SiteListSubscriptionController::SiteListSubscriptionController(SecureAppSettingsRepository *settings, QObject *parent,
@@ -214,7 +232,7 @@ void SiteListSubscriptionController::finish(QNetworkReply *reply, const QUrl &ur
         return;
     }
 
-    const auto next = parsePrefixes(reply->readAll());
+    const auto next = parsePrefixes(QJsonDocument::fromJson(reply->readAll()).array());
     if (next.isEmpty() || addressCount(next) >= (quint64(1) << 32)) {
         fail(tr("Expected a non-empty Amnezia JSON list of IPv4 addresses or subnets."));
         return;

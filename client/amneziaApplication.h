@@ -35,6 +35,7 @@ public:
     virtual ~AmneziaApplication();
 
     void init();
+    int showHomeDevices();
     void registerTypes();
     void loadFonts();
     bool parseCommands();

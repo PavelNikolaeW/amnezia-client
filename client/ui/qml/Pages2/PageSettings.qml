@@ -68,6 +68,18 @@ PageType {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
 
+                text: qsTr("Мои устройства")
+                subtitle: HomeDevices.state.update ? qsTr("Доступна версия %1").arg(HomeDevices.state.update) : ""
+                icon.source: "qrc:/images/controls/app.svg"
+                trailingIconSource: "qrc:/images/controls/chevron-right.svg"
+                onClicked: PageController.goToPage(PageEnum.PageSettingsHomeDevices)
+            }
+
+            ListItemType {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
                 text: qsTr("Connection")
                 icon.source: "qrc:/images/controls/radio.svg"
                 trailingIconSource: "qrc:/images/controls/chevron-right.svg"

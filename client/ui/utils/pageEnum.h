@@ -27,6 +27,7 @@ namespace PageLoader
         PageSettingsNewsNotifications,
         PageSettingsNewsDetail,
         PageSettingsBackup,
+        PageSettingsHomeDevices,
         PageSettingsAbout,
         PageSettingsLogging,
         PageSettingsLogViewer,

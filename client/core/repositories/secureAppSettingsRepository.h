@@ -36,6 +36,13 @@ public:
     QString secondaryDns() const;
     void setSecondaryDns(const QString &dns);
 
+    qint64 homeRevision() const;
+    void setHomeRevision(qint64 revision);
+    bool homeFailover() const;
+    void setHomeFailover(bool enabled);
+    void setHomeRoutes(RouteMode mode, const QStringList &prefixes);
+    void resetHome();
+
     RouteMode routeMode() const;
     void setRouteMode(RouteMode mode);
     bool addVpnSite(RouteMode mode, const QString &site, const QStringList &ips = {});

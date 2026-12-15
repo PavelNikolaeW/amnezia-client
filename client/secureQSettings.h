@@ -50,6 +50,7 @@ private:
     };
 
     QStringList m_fieldsExcludedFromBackup = {
+        "Home/",
         "Conf/installationUuid", "Conf/proxyUrls/", "Conf/siteSubscription/",
     };
 

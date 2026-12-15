@@ -102,6 +102,43 @@ namespace {
     }
 }
 
+qint64 SecureAppSettingsRepository::homeRevision() const
+{
+    return value("Home/revision", 0).toLongLong();
+}
+
+void SecureAppSettingsRepository::setHomeRevision(qint64 revision)
+{
+    setValue("Home/revision", revision);
+}
+
+bool SecureAppSettingsRepository::homeFailover() const
+{
+    return value("Home/failover", true).toBool();
+}
+
+void SecureAppSettingsRepository::setHomeFailover(bool enabled)
+{
+    setValue("Home/failover", enabled);
+}
+
+void SecureAppSettingsRepository::setHomeRoutes(RouteMode mode, const QStringList &prefixes)
+{
+    const auto old = static_cast<RouteMode>(value("Home/routeMode", 0).toInt());
+    setValue("Home/routeMode", static_cast<int>(mode));
+    setValue("Home/prefixes", prefixes);
+    if (old != mode)
+        emit sitesChanged(old);
+    emit sitesChanged(mode);
+}
+
+void SecureAppSettingsRepository::resetHome()
+{
+    setHomeRevision(0);
+    setHomeFailover(true);
+    setHomeRoutes(RouteMode::VpnAllSites, { });
+}
+
 RouteMode SecureAppSettingsRepository::routeMode() const
 {
     return static_cast<RouteMode>(value("Conf/routeMode", 0).toInt());
@@ -136,7 +173,10 @@ void SecureAppSettingsRepository::setSiteSubscription(RouteMode mode, const QVar
 QVariantMap SecureAppSettingsRepository::vpnSites(RouteMode mode) const
 {
     auto sites = manualVpnSites(mode);
-    const auto prefixes = siteSubscription(mode).value("prefixes").toStringList();
+    auto prefixes = siteSubscription(mode).value("prefixes").toStringList();
+    if (static_cast<int>(mode) == value("Home/routeMode", 0).toInt()) {
+        prefixes.append(value("Home/prefixes").toStringList());
+    }
     for (const auto &prefix : prefixes) {
         if (sites.contains(prefix) || (!prefix.contains('/') && sites.contains(prefix + "/32"))
             || (prefix.endsWith("/32") && sites.contains(prefix.chopped(3)))) {

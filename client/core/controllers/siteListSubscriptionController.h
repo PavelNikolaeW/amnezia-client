@@ -18,6 +18,8 @@ public:
     explicit SiteListSubscriptionController(SecureAppSettingsRepository *settings, QObject *parent = nullptr,
                                             QNetworkAccessManager *network = nullptr);
 
+    static QStringList prefixesFromFile(const QByteArray &data);
+    static bool validPrefixes(const QJsonArray &entries);
     QVariantMap status() const;
     void refresh(const QString &source);
     void confirm();
