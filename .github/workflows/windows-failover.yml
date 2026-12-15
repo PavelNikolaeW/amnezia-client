@@ -1,0 +1,52 @@
+name: Windows failover build
+on:
+  push:
+    branches: [codex/awg-xray-failover]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-failover
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.1'
+          arch: win64_msvc2022_64
+          modules: qtremoteobjects qt5compat qtshadertools qthttpserver qtwebsockets
+          tools: tools_ifw
+          dir: ${{ runner.temp }}
+          extra: --base https://ftp.fau.de/qtproject
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: python -m pip install conan==2.28.0
+      - name: Build x64 client and installer
+        shell: cmd
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
+          QT_VERSION: '6.10.1'
+          AMNEZIA_BUILD_TESTS: 'ON'
+        run: deploy\build.bat -arch x64 --installer ifw
+      - name: Test protocol failover
+        run: ctest --test-dir deploy/build/client/tests -C Release -R "^ProtocolFailoverTest$" --no-tests=error --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmneziaVPN-Windows-x64
+          path: deploy/build/AmneziaVPN_*_windows_x64.exe
+          if-no-files-found: error
+          retention-days: 14
