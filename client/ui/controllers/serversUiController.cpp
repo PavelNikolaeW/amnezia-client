@@ -135,10 +135,17 @@ void ServersUiController::onDefaultServerChanged(const QString &defaultServerId)
     emit defaultServerIdChanged(defaultServerId);
 }
 
+void ServersUiController::setActiveFallback(const QString &serverId, DockerContainer container)
+{
+    m_fallbackServer = serverId;
+    m_fallback = container;
+    updateModel();
+}
+
 void ServersUiController::updateModel()
 {
-    QVector<ServerDescription> descriptions =
-        m_serversController->buildServerDescriptions(m_settingsController->isAmneziaDnsEnabled());
+    QVector<ServerDescription> descriptions = m_serversController->buildServerDescriptions(
+            m_settingsController->isAmneziaDnsEnabled(), m_fallbackServer, m_fallback);
 
     const QString defaultServerId = m_serversController->getDefaultServerId();
     const bool hadServersFromGatewayBefore = descriptionsHaveGatewayServers(m_orderedServerDescriptions);

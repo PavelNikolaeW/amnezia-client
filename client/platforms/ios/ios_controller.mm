@@ -311,15 +311,18 @@ bool IosController::connectVpn(amnezia::Proto proto, const QJsonObject& configur
     return false;
 }
 
-void IosController::disconnectVpn()
+bool IosController::disconnectVpn()
 {
-    if (!m_currentTunnel) {
-        return;
+    if (!m_currentTunnel || m_currentTunnel.connection.status == NEVPNStatusDisconnected
+        || m_currentTunnel.connection.status == NEVPNStatusInvalid) {
+        return false;
     }
 
     if ([m_currentTunnel.connection isKindOfClass:[NETunnelProviderSession class]]) {
         [(NETunnelProviderSession *)m_currentTunnel.connection stopTunnel];
+        return true;
     }
+    return false;
 }
 
 

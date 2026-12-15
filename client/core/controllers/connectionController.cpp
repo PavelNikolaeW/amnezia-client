@@ -1,6 +1,8 @@
 #include "connectionController.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QNetworkInformation>
 
 #include "core/configurators/configuratorBase.h"
 #include "core/utils/protocolEnum.h"
@@ -19,6 +21,41 @@
 using namespace amnezia;
 using namespace ProtocolUtils;
 
+namespace
+{
+    constexpr int connectionTimeoutMs = 45000;
+    constexpr int stopTimeoutMs = 15000;
+
+    QHostAddress tunnelAddress(DockerContainer container, const QJsonObject &config)
+    {
+        if (ContainerUtils::isAwgContainer(container)) {
+            const auto awg = config.value(key_proto_config_data(Proto::Awg)).toObject();
+            return QHostAddress(awg.value(configKey::clientIp).toString().section('/', 0, 0));
+        }
+#if defined(Q_OS_IOS) || defined(MACOS_NE)
+        return QHostAddress(QStringLiteral("198.18.0.1"));
+#elif defined(Q_OS_ANDROID)
+        return QHostAddress(QStringLiteral("10.0.42.2"));
+#else
+        return QHostAddress(protocols::xray::defaultLocalAddr);
+#endif
+    }
+
+    bool hasProfile(const ContainerConfig &config)
+    {
+        if (const auto *awg = config.getAwgProtocolConfig(); awg && awg->clientConfig) {
+            const auto &profile = *awg->clientConfig;
+            return !profile.clientIp.isEmpty() && !profile.clientPrivateKey.isEmpty()
+                    && !profile.serverPublicKey.isEmpty() && !profile.hostName.isEmpty() && profile.port > 0;
+        }
+        if (const auto *xray = config.getXrayProtocolConfig(); xray && xray->clientConfig) {
+            const auto native = QJsonDocument::fromJson(xray->clientConfig->nativeConfig.toUtf8()).object();
+            return !native.value("outbounds").toArray().isEmpty();
+        }
+        return false;
+    }
+}
+
 ConnectionController::ConnectionController(SecureServersRepository* serversRepository,
                                          SecureAppSettingsRepository* appSettingsRepository,
                                          VpnConnection* vpnConnection,
@@ -28,7 +65,20 @@ ConnectionController::ConnectionController(SecureServersRepository* serversRepos
       m_appSettingsRepository(appSettingsRepository),
       m_vpnConnection(vpnConnection)
 {
-    connect(m_vpnConnection, &VpnConnection::connectionStateChanged, this, &ConnectionController::connectionStateChanged);
+    m_timeout.setSingleShot(true);
+    connect(&m_timeout, &QTimer::timeout, this, &ConnectionController::onTimeout);
+    connect(&m_health, &TunnelHealthMonitor::unavailable, this, &ConnectionController::beginFailover);
+    connect(m_vpnConnection, &VpnConnection::connectionStateChanged, this, &ConnectionController::onConnectionState);
+    connect(m_serversRepository, &SecureServersRepository::defaultServerChanged, this, [this](const QString &id) {
+        if (id != m_serverId) {
+            resetFailover();
+        }
+    });
+    connect(m_serversRepository, &SecureServersRepository::serverRemoved, this, [this](const QString &id) {
+        if (id == m_serverId) {
+            resetFailover();
+        }
+    });
     connect(this, &ConnectionController::openConnectionRequested, m_vpnConnection, &VpnConnection::connectToVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::closeConnectionRequested, m_vpnConnection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::killSwitchModeChangedRequested, m_vpnConnection, &VpnConnection::onKillSwitchModeChanged, Qt::QueuedConnection);
@@ -133,9 +183,8 @@ ErrorCode ConnectionController::isConnectionSupported(const QString &serverId) c
     return ErrorCode::NoError;
 }
 
-ErrorCode ConnectionController::prepareConnection(const QString &serverId,
-                                                 QJsonObject& vpnConfiguration,
-                                                 DockerContainer& container)
+ErrorCode ConnectionController::prepareConnection(const QString &serverId, QJsonObject &vpnConfiguration,
+                                                  DockerContainer &container, DockerContainer requested)
 {
     ContainerConfig containerConfigModel;
     QPair<QString, QString> dns;
@@ -151,7 +200,7 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
     case serverConfigUtils::ConfigType::SelfHostedAdmin: {
         const auto cfg = m_serversRepository->selfHostedAdminConfig(serverId);
         if (!cfg.has_value()) return ErrorCode::InternalError;
-        container = cfg->defaultContainer;
+        container = requested == DockerContainer::None ? cfg->defaultContainer : requested;
         containerConfigModel = cfg->containerConfig(container);
         dns = cfg->getDnsPair(m_appSettingsRepository->useAmneziaDns(), primaryDns, secondaryDns);
         hostName = cfg->hostName;
@@ -161,7 +210,7 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
     case serverConfigUtils::ConfigType::SelfHostedUser: {
         const auto cfg = m_serversRepository->selfHostedUserConfig(serverId);
         if (!cfg.has_value()) return ErrorCode::InternalError;
-        container = cfg->defaultContainer;
+        container = requested == DockerContainer::None ? cfg->defaultContainer : requested;
         containerConfigModel = cfg->containerConfig(container);
         dns = cfg->getDnsPair(primaryDns, secondaryDns);
         hostName = cfg->hostName;
@@ -221,12 +270,151 @@ ErrorCode ConnectionController::openConnection(const QString &serverId)
         PayloadSender::sendAll(apiV2->sendPayload);
     }
 
+    resetFailover();
+    m_backup = backupFor(serverId, container);
+    if (m_backup != DockerContainer::None) {
+        m_serverId = serverId;
+        m_primary = container;
+        m_phase = Phase::Primary;
+        m_tunnelAddress = tunnelAddress(container, vpnConfiguration);
+        m_timeout.start(connectionTimeoutMs);
+    }
     emit openConnectionRequested(serverId, container, vpnConfiguration);
     return ErrorCode::NoError;
 }
 
+DockerContainer ConnectionController::backupFor(const QString &serverId, DockerContainer primary) const
+{
+    if (serverId != m_serversRepository->defaultServerId()
+        || (!ContainerUtils::isAwgContainer(primary) && primary != DockerContainer::Xray)) {
+        return DockerContainer::None;
+    }
+    const auto select = [primary](const auto &server) {
+        if (!server || server->defaultContainer != primary || !hasProfile(server->containerConfig(primary))) {
+            return DockerContainer::None;
+        }
+        for (auto option : { DockerContainer::Awg2, DockerContainer::Awg, DockerContainer::Xray }) {
+            if (ContainerUtils::isAwgContainer(option) != ContainerUtils::isAwgContainer(primary)
+                && ContainerUtils::isSupportedByCurrentPlatform(option) && hasProfile(server->containerConfig(option))) {
+                return option;
+            }
+        }
+        return DockerContainer::None;
+    };
+    switch (m_serversRepository->serverKind(serverId)) {
+    case serverConfigUtils::ConfigType::SelfHostedAdmin:
+        return select(m_serversRepository->selfHostedAdminConfig(serverId));
+    case serverConfigUtils::ConfigType::SelfHostedUser:
+        return select(m_serversRepository->selfHostedUserConfig(serverId));
+    default: return DockerContainer::None;
+    }
+}
+
+DockerContainer ConnectionController::activeFallback() const
+{
+    return m_phase == Phase::Backup ? m_backup : DockerContainer::None;
+}
+
+void ConnectionController::resetFailover()
+{
+    m_timeout.stop();
+    m_health.stop();
+    const bool wasBackup = m_phase == Phase::Backup;
+    m_phase = Phase::Idle;
+    m_serverId.clear();
+    m_primary = m_backup = DockerContainer::None;
+    if (wasBackup) {
+        emit fallbackChanged({ }, DockerContainer::None);
+    }
+}
+
+void ConnectionController::beginFailover()
+{
+    if (m_phase != Phase::Primary) {
+        return;
+    }
+    if (backupFor(m_serverId, m_primary) != m_backup) {
+        resetFailover();
+        return;
+    }
+    m_health.stop();
+    m_phase = Phase::Stopping;
+    m_timeout.start(stopTimeoutMs);
+    emit closeConnectionRequested();
+    emit connectionStateChanged(Vpn::Reconnecting);
+}
+
+void ConnectionController::onTimeout()
+{
+    if (m_phase == Phase::Primary) {
+        const auto *network = QNetworkInformation::instance();
+        if (network && network->reachability() == QNetworkInformation::Reachability::Disconnected) {
+            m_timeout.start(connectionTimeoutMs);
+            return;
+        }
+        beginFailover();
+    } else if (m_phase == Phase::Stopping || m_phase == Phase::Backup) {
+        const bool stopBackup = m_phase == Phase::Backup;
+        resetFailover();
+        if (stopBackup) {
+            emit closeConnectionRequested();
+        }
+        emit connectionStateChanged(Vpn::Disconnected);
+    }
+}
+
+void ConnectionController::onConnectionState(Vpn::ConnectionState state)
+{
+    if (m_phase == Phase::Stopping) {
+        if (state != Vpn::Disconnected) {
+            return;
+        }
+        QJsonObject config;
+        DockerContainer container = DockerContainer::None;
+        if (backupFor(m_serverId, m_primary) == m_backup
+            && prepareConnection(m_serverId, config, container, m_backup) == ErrorCode::NoError && container == m_backup) {
+            m_phase = Phase::Backup;
+            m_timeout.start(connectionTimeoutMs);
+            emit fallbackChanged(m_serverId, container);
+            emit openConnectionRequested(m_serverId, container, config);
+            return;
+        }
+        resetFailover();
+    }
+
+    if (m_phase == Phase::Primary || m_phase == Phase::Backup) {
+        if (state == Vpn::Connected) {
+            m_timeout.stop();
+            if (m_phase == Phase::Primary) {
+                m_health.start(m_tunnelAddress);
+            }
+        } else if (state == Vpn::Connecting || state == Vpn::Reconnecting) {
+            m_health.stop();
+            if (!m_timeout.isActive()) {
+                m_timeout.start(connectionTimeoutMs);
+            }
+        } else if (state == Vpn::Error || state == Vpn::Disconnected || state == Vpn::Unknown) {
+            if (m_phase == Phase::Primary && state != Vpn::Unknown) {
+                beginFailover();
+                if (m_phase == Phase::Stopping) {
+                    return;
+                }
+            }
+            resetFailover();
+        } else if (state == Vpn::Disconnecting) {
+            resetFailover();
+        }
+    }
+    emit connectionStateChanged(state);
+}
+
 void ConnectionController::closeConnection()
 {
+    const bool alreadyStopping = m_phase == Phase::Stopping;
+    resetFailover();
+    if (alreadyStopping) {
+        return;
+    }
     if (m_vpnConnection) {
         emit closeConnectionRequested();
     }

@@ -60,6 +60,7 @@ public slots:
     void setDefaultContainerAtIndex(int index, int containerIndex);
 
     void toggleAmneziaDns(bool enabled);
+    void setActiveFallback(const QString &serverId, DockerContainer container);
     void onDefaultServerChanged(const QString &defaultServerId);
     
     // Getters for properties
@@ -124,6 +125,8 @@ public:
     void updateModel();
     
 private:
+    QString m_fallbackServer;
+    DockerContainer m_fallback = DockerContainer::None;
     const ServerDescription &serverDescriptionById(const QString &serverId) const;
     const ServerDescription &processedServerDescription() const;
     int serverIndexForId(const QString &serverId) const;

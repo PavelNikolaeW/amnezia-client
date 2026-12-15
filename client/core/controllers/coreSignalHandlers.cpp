@@ -358,6 +358,8 @@ void CoreSignalHandlers::initAmneziaDnsToggledHandler()
 
 void CoreSignalHandlers::initServersModelUpdateHandler()
 {
+    connect(m_coreController->m_connectionController, &ConnectionController::fallbackChanged,
+            m_coreController->m_serversUiController, &ServersUiController::setActiveFallback);
     connect(m_coreController->m_serversRepository, &SecureServersRepository::serverAdded,
             m_coreController->m_serversUiController, &ServersUiController::updateModel);
     connect(m_coreController->m_serversRepository, &SecureServersRepository::serverEdited,

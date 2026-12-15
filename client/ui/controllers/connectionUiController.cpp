@@ -184,7 +184,9 @@ bool ConnectionUiController::isRevokeBlockedDuringActiveConnection(const QString
         return false;
     }
 
-    if (static_cast<int>(m_serversController->getDefaultContainer(serverId)) != containerIndex) {
+    const auto fallback = m_connectionController->activeFallback();
+    const auto active = fallback == DockerContainer::None ? m_serversController->getDefaultContainer(serverId) : fallback;
+    if (static_cast<int>(active) != containerIndex) {
         return false;
     }
 

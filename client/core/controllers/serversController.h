@@ -44,7 +44,8 @@ public:
     void setDefaultContainer(const QString &serverId, DockerContainer container);
 
     // Getters
-    QVector<ServerDescription> buildServerDescriptions(bool isAmneziaDnsEnabled) const;
+    QVector<ServerDescription> buildServerDescriptions(bool isAmneziaDnsEnabled, const QString &fallbackServer = { },
+                                                       DockerContainer fallback = DockerContainer::None) const;
     int getDefaultServerIndex() const;
     QString getDefaultServerId() const;
     int getServersCount() const;

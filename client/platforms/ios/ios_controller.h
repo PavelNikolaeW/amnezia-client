@@ -50,7 +50,7 @@ public:
 
     bool initialize();
     bool connectVpn(amnezia::Proto proto, const QJsonObject &configuration);
-    void disconnectVpn();
+    bool disconnectVpn();
 
     void vpnStatusDidChange(void *pNotification);
     

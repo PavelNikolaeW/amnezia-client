@@ -135,7 +135,9 @@ void ServersController::setDefaultContainer(const QString &serverId, DockerConta
     }
 }
 
-QVector<ServerDescription> ServersController::buildServerDescriptions(bool isAmneziaDnsEnabled) const
+QVector<ServerDescription> ServersController::buildServerDescriptions(bool isAmneziaDnsEnabled,
+                                                                      const QString &fallbackServer,
+                                                                      DockerContainer fallback) const
 {
     QVector<ServerDescription> out;
     const QVector<QString> ids = m_serversRepository->orderedServerIds();
@@ -147,17 +149,23 @@ QVector<ServerDescription> ServersController::buildServerDescriptions(bool isAmn
         const Kind kind = m_serversRepository->serverKind(id);
         switch (kind) {
         case Kind::SelfHostedAdmin: {
-            const auto cfg = m_serversRepository->selfHostedAdminConfig(id);
+            auto cfg = m_serversRepository->selfHostedAdminConfig(id);
             if (!cfg) {
                 continue;
+            }
+            if (id == fallbackServer && cfg->containers.contains(fallback)) {
+                cfg->defaultContainer = fallback;
             }
             d = buildServerDescription(*cfg, isAmneziaDnsEnabled);
             break;
         }
         case Kind::SelfHostedUser: {
-            const auto cfg = m_serversRepository->selfHostedUserConfig(id);
+            auto cfg = m_serversRepository->selfHostedUserConfig(id);
             if (!cfg) {
                 continue;
+            }
+            if (id == fallbackServer && cfg->containers.contains(fallback)) {
+                cfg->defaultContainer = fallback;
             }
             d = buildServerDescription(*cfg, isAmneziaDnsEnabled);
             break;
